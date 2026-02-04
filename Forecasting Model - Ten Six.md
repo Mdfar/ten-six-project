@@ -198,3 +198,5 @@ The final step connects the manual entry from the sidebar to the automated filte
 | Changes Status from "Lead / Quoting" to **"Sold / Active"** and updates contract value. Clicks Submit. | Updates the Status and Contract Amt. in the existing row of the Master Log. | Data is **removed** from the Leads Sheet and **appears** in both the **Fiscal 2025** and **WIP** sheets. |
 
 This custom sidebar approach makes the process highly intuitive, guiding the user only to the fields that require manual input while keeping the data structured and ready for your complex reporting formulas.
+
+The project is completed
