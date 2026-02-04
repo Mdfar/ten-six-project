@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <base target="_top">
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            padding: 12px;
+            background: #fdfdfd;
+            color: #202124;
+        }
+
+        /* Navigation Buttons */
+        .nav-container {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+
+        .nav-btn {
+            width: 48%;
+            padding: 12px;
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 13px;
+            transition: 0.2s;
+        }
+
+        .nav-btn:hover {
+            opacity: 0.8;
+        }
+
+        /* Accordion Styles */
+        .category {
+            margin-bottom: 12px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            overflow: hidden;
+            background: white;
+        }
+
+        .cat-header {
+            padding: 12px;
+            background: #f1f3f4;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #eee;
+        }
+
+        .cat-header:hover {
+            background: #e8eaed;
+        }
+
+        .list-container {
+            max-height: 200px;
+            overflow-y: auto;
+            display: none;
+        }
+
+        .item {
+            padding: 12px 15px;
+            border-bottom: 1px solid #f5f5f5;
+            cursor: pointer;
+            font-size: 14px;
+            transition: 0.2s;
+        }
+
+        .item:hover {
+            background: #e8f0fe;
+            color: #1a73e8;
+        }
+
+        /* Editor/Form Styles */
+        .editor-box {
+            display: none;
+            position: relative;
+            padding-top: 10px;
+            animation: fadeIn 0.3s;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #1a73e8;
+            padding-bottom: 10px;
+        }
+
+        .close-btn {
+            font-size: 28px;
+            cursor: pointer;
+            color: #5f6368;
+            line-height: 1;
+        }
+
+        .close-btn:hover {
+            color: #d93025;
+        }
+
+        .field-group {
+            margin-bottom: 18px;
+        }
+
+        label {
+            display: block;
+            font-size: 16px;
+            font-weight: bold;
+            color: #202124;
+            margin-bottom: 8px;
+        }
+
+        input,
+        select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 14px;
+            outline: none;
+        }
+
+        input:focus,
+        select:focus {
+            border-color: #1a73e8;
+            box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2);
+        }
+
+        .update-btn {
+            width: 100%;
+            padding: 14px;
+            background: #1a73e8;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        .update-btn:hover {
+            background: #1765cc;
+        }
+
+        .loading {
+            text-align: center;
+            color: #1a73e8;
+            font-style: italic;
+            margin: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="home-view">
+        <div class="nav-container">
+            <button class="nav-btn" style="background: #e6f4ea; color: #1e8e3e;" onclick="createNewLead()">New
+                Lead</button>
+            <button class="nav-btn" style="background: #e8f0fe; color: #1967d2;" onclick="load()">Refresh List</button>
+        </div>
+        <div id="categories-container">
+            <div class="loading">Loading your projects...</div>
+        </div>
+    </div>
+
+    <div id="editor-view" class="editor-box">
+        <div class="header-row">
+            <h3 style="margin:0; font-size: 20px;">Edit Project</h3>
+            <span class="close-btn" onclick="closeEditor()">&times;</span>
+        </div>
+
+        <div class="field-group">
+            <label>Status</label>
+            <select id="status-dropdown" onchange="updateFormStructure()">
+                <option value="Lead">Lead</option>
+                <option value="High Probability">High Probability</option>
+                <option value="Low Probability">Low Probability</option>
+                <option value="Sold (Projects Under Contract)">Sold (Projects Under Contract)</option>
+                <option value="Active (WIP)">Active (WIP)</option>
+                <option value="Completed/Lost (Archive Sheet)">Completed/Lost (Archive Sheet)</option>
+            </select>
+        </div>
+
+        <div id="dynamic-fields"></div>
+        <button class="update-btn" id="save-btn" onclick="submitSync()">Update & Move</button>
+    </div>
+
+    <script>
+        let activeRef = { sheet: '', row: 0, originalData: {} };
+
+        // Initial load of categories
+        function load() {
+            document.getElementById('categories-container').innerHTML = '<div class="loading">Refreshing...</div>';
+            google.script.run.withSuccessHandler(drawCategories).getAdvancedProjectData();
+        }
+
+        function drawCategories(data) {
+            const container = document.getElementById('categories-container');
+            container.innerHTML = '';
+
+            const cats = ["Leads", "High Probability", "Low Probability", "Under Contract", "WIP"];
+
+            cats.forEach(cat => {
+                if (!data[cat] || data[cat].length === 0) return;
+
+                const div = document.createElement('div');
+                div.className = 'category';
+                div.innerHTML = `
+          <div class="cat-header" onclick="toggleList('${cat}')">
+            <span>${cat}</span> 
+            <span style="background:#dadce0; padding:2px 8px; border-radius:10px; font-size:12px;">${data[cat].length}</span>
+          </div>
+          <div class="list-container" id="list-${cat}">
+            ${data[cat].map(p => `
+              <div class="item" onclick="openProject('${p.sheet}', ${p.row}, '${p.status}')">
+                ${p.name}
+              </div>
+            `).join('')}
+          </div>`;
+                container.appendChild(div);
+            });
+        }
+
+        function toggleList(id) {
+            const el = document.getElementById('list-' + id);
+            const allLists = document.querySelectorAll('.list-container');
+            const isVisible = el.style.display === 'block';
+
+            allLists.forEach(l => l.style.display = 'none'); // Auto-collapse others
+            el.style.display = isVisible ? 'none' : 'block';
+        }
+
+        function openProject(sheet, row, status) {
+            activeRef = { sheet, row };
+            const saveBtn = document.getElementById('save-btn');
+            saveBtn.innerText = 'Loading...';
+            saveBtn.disabled = true;
+
+            google.script.run
+                .withSuccessHandler(fields => {
+                    if (!fields || fields.length === 0) {
+                        alert("Could not load headers. Please ensure the sheet has row 1 headers.");
+                        saveBtn.disabled = false;
+                        return;
+                    }
+
+                    document.getElementById('status-dropdown').value = status;
+                    const fDiv = document.getElementById('dynamic-fields');
+                    fDiv.innerHTML = ''; // Clear existing
+
+                    // Formatting fields with bold, 16px labels
+                    // FIXED: Restored isReadOnly logic and oninput recalculate trigger
+                    fields.forEach(f => {
+                        if (f.label === "Status") return;
+
+                        const group = document.createElement('div');
+                        group.className = 'field-group';
+                        group.style.marginBottom = "20px"; // User styling
+
+                        let inputHtml = '';
+                        // Helper for style to keep code clean
+                        const style = "width: 100%; padding: 10px; font-size: 14px; border: 1px solid #dadce0; border-radius: 4px;";
+
+                        if (f.isReadOnly) {
+                            inputHtml = `<input type="text" data-label="${f.label}" value="${f.value || ''}" disabled 
+                                 style="${style} background-color: #f1f3f4; color: #5f6368; cursor: not-allowed;">`;
+                        } else {
+                            // Added oninput='recalculate()' back
+                            inputHtml = `<input type="text" data-label="${f.label}" value="${f.value || ''}" oninput="recalculate()" style="${style}">`;
+                        }
+
+                        group.innerHTML = `<label style="font-size: 16px; font-weight: bold; color: #202124;">${f.label}</label>${inputHtml}`;
+                        fDiv.appendChild(group);
+                    });
+
+                    document.getElementById('home-view').style.display = 'none';
+                    document.getElementById('editor-view').style.display = 'block';
+                    saveBtn.innerText = 'Update & Move';
+                    saveBtn.disabled = false;
+
+                    // Trigger calc to ensure formulas are showing correctly on load
+                    recalculate();
+                })
+                .withFailureHandler(err => {
+                    alert("Error: " + err);
+                    saveBtn.disabled = false;
+                })
+                .getProjectValues(sheet, row, status);
+        }
+
+        // --- Dynamic Status Change Logic ---
+        function updateFormStructure() {
+            const newStatus = document.getElementById('status-dropdown').value;
+            let targetSheetName = "Fiscal 2025"; // Default
+
+            if (newStatus === "Lead") targetSheetName = "Leads";
+            else if (newStatus === "Active (WIP)") targetSheetName = "Work in Progress";
+            else if (newStatus === "Completed/Lost (Archive Sheet)") targetSheetName = "Archive";
+
+            // 1. Capture current values
+            const currentData = {};
+            document.querySelectorAll('#dynamic-fields input').forEach(i => {
+                currentData[i.getAttribute('data-label')] = i.value;
+            });
+
+            // 2. Fetch new structure (Pass row=null to get blank schema)
+            document.getElementById('save-btn').disabled = true;
+            document.getElementById('save-btn').innerText = "Updating Fields...";
+
+            google.script.run.withSuccessHandler(fields => {
+                const fDiv = document.getElementById('dynamic-fields');
+                fDiv.innerHTML = '';
+
+                // Helpers: Check if any synonym exists in currentData
+                const getVal = (candidates) => {
+                    for (const k of candidates) {
+                        if (currentData[k] !== undefined && currentData[k] !== "") return currentData[k];
+                    }
+                    return null;
+                };
+
+                const contractFields = ["Quote", "Contract Amt.", "Original Contract Value"];
+                const projectFields = ["Project Name", "Projects Under Contract", "Projects - High Probability", "Projects - Low Probability"];
+
+                fields.forEach(f => {
+                    if (f.label === "Status") return;
+
+                    // Smart Value Mapping Logic
+                    let val = "";
+
+                    // 1. Direct Match (e.g. Notes -> Notes)
+                    if (currentData[f.label] !== undefined) {
+                        val = currentData[f.label];
+                    }
+                    // 2. Map Project Name Fields (Bidirectional)
+                    else if (projectFields.includes(f.label)) {
+                        const existing = getVal(projectFields);
+                        if (existing) {
+                            val = existing;
+                        } else {
+                            const job = currentData["Job #"] || "";
+                            const lead = currentData["Lead"] || "";
+                            // Construct "Job # Lead Name"
+                            if (job || lead) val = (job + " " + lead).trim();
+                        }
+                    }
+                    // 3. Map Contract Value fields (Bidirectional)
+                    else if (contractFields.includes(f.label)) {
+                        const existing = getVal(contractFields);
+                        if (existing) val = existing;
+                    } else {
+                        // Fallback to whatever defaults backend sent (usually empty)
+                        val = f.value || '';
+                    }
+
+                    const group = document.createElement('div');
+                    group.className = 'field-group';
+                    group.style.marginBottom = "20px"; // User styling
+
+                    let inputHtml = '';
+                    const style = "width: 100%; padding: 10px; font-size: 14px; border: 1px solid #dadce0; border-radius: 4px;";
+
+                    if (f.isReadOnly) {
+                        inputHtml = `<input type="text" data-label="${f.label}" value="${val}" disabled style="${style} background-color: #f1f3f4; color: #5f6368; cursor: not-allowed;">`;
+                    } else {
+                        inputHtml = `<input type="text" data-label="${f.label}" value="${val}" oninput="recalculate()" style="${style}">`;
+                    }
+
+                    group.innerHTML = `<label style="font-size: 16px; font-weight: bold; color: #202124;">${f.label}</label>${inputHtml}`;
+                    fDiv.appendChild(group);
+                });
+
+                document.getElementById('save-btn').disabled = false;
+                document.getElementById('save-btn').innerText = "Update & Move";
+                recalculate(); // specific fields calc relies on existence of fields
+
+            }).getProjectValues(targetSheetName, null, newStatus);
+        }
+
+        function createNewLead() {
+            // Open blank form for Lead
+            openProject("Leads", 0, "Lead");
+        }
+
+        function submitSync() {
+            const btn = document.getElementById('save-btn');
+            btn.innerText = 'Syncing...';
+            btn.disabled = true;
+
+            const payload = { "Status": document.getElementById('status-dropdown').value };
+            // Capture all inputs (even disabled ones if we wanted, but backend ignores read-only anyway)
+            // It's safer to send everything so backend has full context if needed, 
+            // though our backend logic specifically ignores read-only keys for updates.
+            const inputs = document.querySelectorAll('#dynamic-fields input');
+            inputs.forEach(i => {
+                payload[i.getAttribute('data-label')] = i.value;
+            });
+
+            google.script.run
+                .withSuccessHandler(msg => {
+                    alert(msg);
+                    closeEditor();
+                    load();
+                })
+                .withFailureHandler(err => {
+                    alert("Error: " + err);
+                    btn.innerText = 'Update & Move';
+                    btn.disabled = false;
+                })
+                .saveData(payload, activeRef.sheet, activeRef.row);
+        }
+
+        function closeEditor() {
+            document.getElementById('editor-view').style.display = 'none';
+            document.getElementById('home-view').style.display = 'block';
+        }
+
+        window.onload = load;
+    </script>
+</body>
+
+</html>
